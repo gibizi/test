@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jelly Tetris</title>
+
+<style>
+body{
+    margin:0;
+    background:linear-gradient(180deg,#fff7fa,#ffeef5);
+    font-family:'Segoe UI',sans-serif;
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    height:100vh;
+}
+
+.container{
+    display:flex;
+    gap:20px;
+    align-items:flex-start;
+}
+
+.panel{
+    background:white;
+    padding:20px;
+    border-radius:24px;
+    box-shadow:0 8px 25px rgba(255,150,180,.2);
+}
+
+h1{
+    margin:0 0 15px;
+    color:#ff6c9f;
+    text-align:center;
+}
+
+canvas{
+    border:4px solid #ffd4e5;
+    border-radius:20px;
+    background:#fff;
+}
+
+.info{
+    min-width:160px;
+}
+
+.score{
+    font-size:24px;
+    color:#ff6c9f;
+    font-weight:bold;
+}
+
+button{
+    width:100%;
+    padding:10px;
+    border:none;
+    border-radius:12px;
+    background:#ff8fb4;
+    color:white;
+    font-weight:bold;
+    cursor:pointer;
+}
+
+button:hover{
+    background:#ff79a5;
+}
+
+.help{
+    font-size:13px;
+    color:#666;
+    line-height:1.6;
+}
+
+.gameover{
+    color:#ff4d6d;
+    font-weight:bold;
+    margin-top:10px;
+    display:none;
+}
+</style>
+</head>
+<body>
+
+<div class="container">
+
+<div class="panel">
+<h1>🩷 Jelly Tetris 🩷</h1>
+<canvas id="game" width="300" height="600"></canvas>
+</div>
+
+<div class="panel info">
+<div>점수</div>
+<div class="score" id="score">0</div>
+
+<br>
+
+<button onclick="restart()">다시 시작</button>
+
+<div class="gameover" id="gameover">
+😭 게임 오버
+</div>
+
+<br>
+
+<div class="help">
+← → 이동<br>
+↑ 회전<br>
+↓ 빠르게<br>
+</div>
+</div>
+
+</div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+const COLS = 10;
+const ROWS = 20;
+const BLOCK = 30;
+
+const COLORS = {
+I:"#6EDCFF",
+O:"#FFE66D",
+T:"#C792EA",
+S:"#7AE582",
+Z:"#FF8FA3",
+J:"#6C8CFF",
+L:"#FFB86B"
+};
+
+const SHAPES = {
+I:[[1,1,1,1]],
+O:[[1,1],[1,1]],
+T:[[0,1,0],[1,1,1]],
+S:[[0,1,1],[1,1,0]],
+Z:[[1,1,0],[0,1,1]],
+J:[[1,0,0],[1,1,1]],
+L:[[0,0,1],[1,1,1]]
+};
+
+let board;
+let piece;
+let score;
+let gameOver;
+let dropCounter=0;
+let dropInterval=500;
+let lastTime=0;
+
+function createBoard(){
+    return Array.from({length:ROWS},()=>Array(COLS).fill(0));
+}
+
+function randomPiece(){
+    const keys = Object.keys(SHAPES);
+    const type = keys[Math.floor(Math.random()*keys.length)];
+
+    return{
+        x:Math.floor(COLS/2)-1,
+        y:0,
+        type,
+        color:COLORS[type],
+        shape:JSON.parse(JSON.stringify(SHAPES[type]))
+    };
+}
+
+function drawCell(x,y,color){
+    const px=x*BLOCK;
+    const py=y*BLOCK;
+
+    ctx.fillStyle=color;
+
+    roundRect(px+2,py+2,BLOCK-4,BLOCK-4,10);
+    ctx.fill();
+
+    ctx.fillStyle="rgba(255,255,255,.35)";
+    roundRect(px+6,py+6,12,6,4);
+    ctx.fill();
+}
+
+function roundRect(x,y,w,h,r){
+    ctx.beginPath();
+    ctx.moveTo(x+r,y);
+    ctx.lineTo(x+w-r,y);
+    ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+    ctx.lineTo(x+w,y+h-r);
+    ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);
+    ctx.lineTo(x+r,y+h);
+    ctx.quadraticCurveTo(x,y+h,x,y+h-r);
+    ctx.lineTo(x,y+r);
+    ctx.quadraticCurveTo(x,y,x+r,y);
+    ctx.closePath();
+}
+
+function drawBoard(){
+
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+
+    for(let y=0;y<ROWS;y++){
+        for(let x=0;x<COLS;x++){
+
+            ctx.strokeStyle="#ffe8f0";
+            ctx.strokeRect(
+                x*BLOCK,
+                y*BLOCK,
+                BLOCK,
+                BLOCK
+            );
+
+            if(board[y][x]){
+                drawCell(x,y,board[y][x]);
+            }
+        }
+    }
+}
+
+function drawPiece(){
+
+    piece.shape.forEach((row,y)=>{
+        row.forEach((value,x)=>{
+            if(value){
+                drawCell(
+                    piece.x+x,
+                    piece.y+y,
+                    piece.color
+                );
+            }
+        });
+    });
+
+    const faceX=(piece.x+1)*BLOCK;
+    const faceY=(piece.y+1)*BLOCK;
+
+    ctx.fillStyle="#333";
+
+    ctx.beginPath();
+    ctx.arc(faceX-5,faceY-3,2,0,Math.PI*2);
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(faceX+5,faceY-3,2,0,Math.PI*2);
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.strokeStyle="#333";
+    ctx.arc(faceX,faceY+2,4,0,Math.PI);
+    ctx.stroke();
+}
+
+function collide(){
+
+    for(let y=0;y<piece.shape.length;y++){
+        for(let x=0;x<piece.shape[y].length;x++){
+
+            if(piece.shape[y][x]){
+
+                const bx=piece.x+x;
+                const by=piece.y+y;
+
+                if(
+                    bx<0 ||
+                    bx>=COLS ||
+                    by>=ROWS ||
+                    (by>=0 && board[by][bx])
+                ){
+                    return true;
+                }
+            }
+        }
+    }
+
+    return false;
+}
+
+function merge(){
+
+    piece.shape.forEach((row,y)=>{
+        row.forEach((value,x)=>{
+
+            if(value){
+                board[piece.y+y][piece.x+x]
+                    = piece.color;
+            }
+        });
+    });
+}
+
+function rotate(){
+
+    const m=piece.shape;
+    const res=[];
+
+    for(let x=0;x<m[0].length;x++){
+        res[x]=[];
+
+        for(let y=m.length-1;y>=0;y--){
+            res[x].push(m[y][x]);
+        }
+    }
+
+    const old=piece.shape;
+    piece.shape=res;
+
+    if(collide()){
+        piece.shape=old;
+    }
+}
+
+function clearLines(){
+
+    let lines=0;
+
+    outer:
+    for(let y=ROWS-1;y>=0;y--){
+
+        for(let x=0;x<COLS;x++){
+            if(!board[y][x]){
+                continue outer;
+            }
+        }
+
+        board.splice(y,1);
+        board.unshift(Array(COLS).fill(0));
+
+        lines++;
+        y++;
+    }
+
+    if(lines){
+        score += lines*100;
+        document.getElementById("score")
+        .textContent=score;
+    }
+}
+
+function spawn(){
+
+    piece=randomPiece();
+
+    if(collide()){
+        gameOver=true;
+        document.getElementById(
+            "gameover"
+        ).style.display="block";
+    }
+}
+
+function drop(){
+
+    piece.y++;
+
+    if(collide()){
+        piece.y--;
+
+        merge();
+        clearLines();
+        spawn();
+    }
+}
+
+function update(time=0){
+
+    const delta=time-lastTime;
+    lastTime=time;
+
+    if(!gameOver){
+
+        dropCounter+=delta;
+
+        if(dropCounter>dropInterval){
+            drop();
+            dropCounter=0;
+        }
+
+        drawBoard();
+        drawPiece();
+
+        requestAnimationFrame(update);
+    }
+}
+
+document.addEventListener("keydown",e=>{
+
+    if(gameOver) return;
+
+    if(e.key==="ArrowLeft"){
+        piece.x--;
+        if(collide()) piece.x++;
+    }
+
+    else if(e.key==="ArrowRight"){
+        piece.x++;
+        if(collide()) piece.x--;
+    }
+
+    else if(e.key==="ArrowDown"){
+        drop();
+    }
+
+    else if(e.key==="ArrowUp"){
+        rotate();
+    }
+
+    drawBoard();
+    drawPiece();
+});
+
+function restart(){
+
+    board=createBoard();
+    score=0;
+    gameOver=false;
+
+    document.getElementById("score")
+    .textContent="0";
+
+    document.getElementById("gameover")
+    .style.display="none";
+
+    spawn();
+
+    lastTime=0;
+    dropCounter=0;
+
+    requestAnimationFrame(update);
+}
+
+restart();
+</script>
+
+</body>
+</html>
